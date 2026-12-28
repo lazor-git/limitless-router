@@ -49,9 +49,28 @@ bash start-limitless.sh   # health-checks :18080, starts the router if down
 (`/root/.config/opencode/limitless-router.js`); adjust to taste.
 Restart after reboot by re-running it.
 
-Then point an OpenAI-compatible provider at `http://127.0.0.1:18080/v1`
-with model aliases `limitless-deepseek`, `limitless-muse`,
-`limitless-big-pickle`, etc. (mapped to the upstream `*-free` models).
+Then point an OpenAI-compatible provider at `http://127.0.0.1:18080/v1`.
+The included `opencode.json` carries the matching `limitless` provider
+entry (merge its `providers.limitless` into your own config).
+
+## Models are auto-discovered, not hardcoded
+
+The router fetches the live catalog from
+`GET https://opencode.ai/inference/openai/v1/models` at startup and
+every 15 minutes, filters to zero-cost models, and serves them at
+`/v1/models`. Stable short aliases (`limitless-deepseek`,
+`limitless-muse`, `limitless-big-pickle`, ...) always resolve to the
+same upstream `*-free` models; any newly released free model appears
+automatically as `limitless-<upstream id minus -free>` (e.g.
+`limitless-jev-1.13`) and resolves by exact, `-free`-suffixed, or
+unique-prefix matching — no router edit or restart needed. Add a
+config entry (name + limits from the catalog) to make a new alias
+selectable in the client.
+
+Caveat: a catalog model bound to a non-chat protocol (currently
+`jev-1.13-free`, systemone-only) resolves but the chat endpoint
+rejects it with `ModelProtocolUnsupported`; it is left out of the
+shipped `opencode.json`.
 
 ## Configuration (env)
 

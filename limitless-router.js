@@ -69,7 +69,12 @@ function freshSession(clientSid) {
   return `ses_${prefix.toLowerCase()}${tail}`;
 }
 
-const MODEL_MAP = {
+// --- model catalog: auto-discovered live from upstream, never hardcoded ---
+// Preferred short aliases stay stable for existing client configs; every
+// other live free model is exposed as "limitless-" + upstream id minus the
+// trailing "-free" (e.g. limitless-jev-1.13 -> jev-1.13-free) and resolves
+// through the same live matching.
+const PREFERRED_ALIASES = {
   "limitless-deepseek": "deepseek-v4.1-flash-free",
   "limitless-muse": "muse-ember-1.1-free",
   "limitless-big-pickle": "big-pickle",
@@ -80,21 +85,61 @@ const MODEL_MAP = {
   "limitless-nemotron-lightning": "nemotron-3.5-lightning-free",
   "limitless-nemotron-vl": "nemotron-3.5-super-vl-free",
 };
+const PREFERRED_BY_UPSTREAM = new Map(Object.entries(PREFERRED_ALIASES).map(([a, u]) => [u, a]));
+const UPSTREAM_MODELS = "https://opencode.ai/inference/openai/v1/models";
+let liveFree = new Map(); // upstream id -> { name, limit }
 
-const MODELS = {
-  object: "list",
-  data: [
-    ["limitless-deepseek", "Limitless: DeepSeek V4.1 Flash 1217"],
-    ["limitless-muse", "Limitless: Muse Ember 1.1"],
-    ["limitless-big-pickle", "Limitless: Big Pickle"],
-    ["limitless-iceman", "Limitless: Iceman"],
-    ["limitless-flint", "Limitless: Flint 1.1"],
-    ["limitless-hy4", "Limitless: Hy4.1 Flash"],
-    ["limitless-mimo", "Limitless: MiMo V2.6 Flash"],
-    ["limitless-nemotron-lightning", "Limitless: Nemotron 3.5 Lightning"],
-    ["limitless-nemotron-vl", "Limitless: Nemotron 3.5 Super VL"],
-  ].map(([id, name]) => ({ id, object: "model", owned_by: "limitless", name })),
-};
+const stripFree = (id) => (id.endsWith("-free") ? id.slice(0, -5) : id);
+const aliasFor = (upstreamId) => PREFERRED_BY_UPSTREAM.get(upstreamId) || `limitless-${stripFree(upstreamId)}`;
+
+async function refreshLiveModels() {
+  const res = await fetch(UPSTREAM_MODELS, {
+    headers: { Authorization: "Bearer public", "User-Agent": "opencode/latest/2.6.3/cli", Accept: "application/json" },
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw new Error("upstream models http " + res.status);
+  const j = await res.json();
+  const next = new Map();
+  for (const m of j.data || []) {
+    if (!m || typeof m.id !== "string") continue;
+    const c = m.cost?.text || {};
+    const zeroCost = c.input?.price === 0 && c.output?.price === 0;
+    if (m.id.endsWith("-free") || m.id === "big-pickle" || zeroCost) {
+      next.set(m.id, { name: m.name || m.id, limit: m.limit || null });
+    }
+  }
+  if (next.size) {
+    liveFree = next;
+    log(`live free models: ${next.size} (${[...next.keys()].join(", ")})`);
+  }
+  return liveFree;
+}
+
+function resolveModel(name) {
+  if (PREFERRED_ALIASES[name]) return PREFERRED_ALIASES[name];
+  if (liveFree.has(name)) return name;
+  const bare = name.startsWith("limitless-") ? name.slice("limitless-".length) : name;
+  if (liveFree.has(bare)) return bare;
+  if (liveFree.has(bare + "-free")) return bare + "-free";
+  const hits = [...liveFree.keys()].filter(
+    (id) => id.startsWith(bare) || stripFree(id).startsWith(bare)
+  );
+  if (hits.length === 1) return hits[0];
+  return name; // unresolved: pass through, upstream error surfaces as-is
+}
+
+function buildModelsList() {
+  const seen = new Set();
+  const data = [];
+  const push = (alias, meta) => {
+    if (seen.has(alias)) return;
+    seen.add(alias);
+    data.push({ id: alias, object: "model", owned_by: "limitless", name: meta?.name ? `Limitless: ${meta.name}` : alias });
+  };
+  for (const [alias, upstreamId] of Object.entries(PREFERRED_ALIASES)) push(alias, liveFree.get(upstreamId));
+  for (const [id, meta] of liveFree) push(aliasFor(id), meta);
+  return { object: "list", data };
+}
 
 function buildHeaders(req, api) {
   const clientSid =
@@ -234,7 +279,10 @@ async function forward(req, api, upstreamUrl) {
   try { body = JSON.parse(await req.text()); }
   catch { return new Response(JSON.stringify({ error: { message: "invalid json" } }), { status: 400, headers: { "content-type": "application/json" } }); }
 
-  if (typeof body.model === "string" && MODEL_MAP[body.model]) body.model = MODEL_MAP[body.model];
+  if (typeof body.model === "string") {
+    if (liveFree.size === 0) { try { await refreshLiveModels(); } catch {} }
+    body.model = resolveModel(body.model);
+  }
   if (api === "chat") body.stream = true;
   const payload = JSON.stringify(body);
 
@@ -338,6 +386,9 @@ async function forward(req, api, upstreamUrl) {
 // Free the warp port from any stale usque left by earlier probes/restarts.
 try { execFileSync("fuser", ["-k", `${WARP_PORT}/tcp`], { timeout: 5000, stdio: "ignore" }); } catch {}
 
+refreshLiveModels().catch((e) => log("live model refresh failed:", e?.message || e));
+setInterval(() => { refreshLiveModels().catch((e) => log("live model refresh failed:", e?.message || e)); }, 15 * 60 * 1000);
+
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: PORT,
@@ -355,7 +406,8 @@ const server = Bun.serve({
       }
     }
     if (u.pathname === "/v1/models" && req.method === "GET") {
-      return new Response(JSON.stringify(MODELS), { headers: { "content-type": "application/json" } });
+      if (liveFree.size === 0) { try { await refreshLiveModels(); } catch {} }
+      return new Response(JSON.stringify(buildModelsList()), { headers: { "content-type": "application/json" } });
     }
     if (u.pathname === "/v1/chat/completions" && req.method === "POST") return forward(req, "chat", UPSTREAM_CHAT);
     if (u.pathname === "/v1/messages" && req.method === "POST") return forward(req, "messages", UPSTREAM_MSG);
