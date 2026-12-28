@@ -1,5 +1,11 @@
 # LimitlessRouter
 
+[![License](https://img.shields.io/github/license/lazor-git/limitless-router)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/lazor-git/limitless-router)](https://github.com/lazor-git/limitless-router/commits)
+[![Repo size](https://img.shields.io/github/repo-size/lazor-git/limitless-router)](https://github.com/lazor-git/limitless-router)
+![Runtime](https://img.shields.io/badge/runtime-Bun%20via%20opencode-black)
+![Egress](https://img.shields.io/badge/egress-Cloudflare%20WARP%20MASQUE-blue)
+
 Anonymous OpenCode free-tier proxy that keeps working through per-IP
 free-pool refusals (`FreeUsageLimitError`) by rotating egress identity.
 
@@ -83,3 +89,19 @@ shipped `opencode.json`.
 | `LIMITLESS_WARP_DIR` | `/tmp/opencode/limitless-warp` | registrations + `burned.json` |
 
 Logs append to `/tmp/opencode/limitless-router.log`.
+
+## Disclaimer
+
+LimitlessRouter is an independent personal/research project. It is not
+affiliated with, endorsed by, or sponsored by OpenCode, SST, Cloudflare,
+or any upstream model provider. It interacts with a public anonymous API
+through that API's public-facing interface and standard client behavior.
+
+Provided strictly "as is", without warranty of any kind. The maintainers
+assume no liability for any consequences of its use. You are solely
+responsible for ensuring your use complies with the upstream services'
+applicable terms of service and with all laws and regulations that apply
+to you. Resale, redistribution of upstream access, or use at a scale that
+degrades the service for other users is neither intended nor authorized.
+Upstream endpoints, limits, and policies may change or be revoked at any
+time, and this software may stop working without notice.
