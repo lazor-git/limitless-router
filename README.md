@@ -1,8 +1,7 @@
 # LimitlessRouter
 
-[![License](https://img.shields.io/github/license/lazor-git/limitless-router)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/lazor-git/limitless-router)](https://github.com/lazor-git/limitless-router/commits)
-[![Repo size](https://img.shields.io/github/repo-size/lazor-git/limitless-router)](https://github.com/lazor-git/limitless-router)
 ![Runtime](https://img.shields.io/badge/runtime-Bun%20via%20opencode-black)
 ![Egress](https://img.shields.io/badge/egress-Cloudflare%20WARP%20MASQUE-blue)
 
