@@ -44,19 +44,68 @@ IP without spending chat quota.
 - [`usque`](https://github.com/Diniboy1123/usque) for WARP MASQUE
   (default path `/root/.local/bin/usque`)
 
-## Run
+## Tutorial: wire it into OpenCode
+
+### 1. Start the router
 
 ```sh
 bash start-limitless.sh   # health-checks :18080, starts the router if down
+curl -s http://127.0.0.1:18080/health          # expect: ok
+curl -s http://127.0.0.1:18080/v1/models | head -c 300
 ```
 
 `start-limitless.sh` hardcodes this box's paths
-(`/root/.config/opencode/limitless-router.js`); adjust to taste.
-Restart after reboot by re-running it.
+(`/root/.config/opencode/limitless-router.js`,
+`/root/.opencode/bin/opencode`); adjust them to where you installed
+things, or run the router directly:
 
-Then point an OpenAI-compatible provider at `http://127.0.0.1:18080/v1`.
-The included `opencode.json` carries the matching `limitless` provider
-entry (merge its `providers.limitless` into your own config).
+```sh
+BUN_BE_BUN=1 /root/.opencode/bin/opencode limitless-router.js
+```
+
+Restart the router after every reboot by re-running the start script.
+
+### 2. Merge the provider config
+
+The shipped `opencode.json` contains only the `limitless` provider
+entry. Merge `providers.limitless` into your own
+`~/.config/opencode/opencode.json` without clobbering your other
+settings:
+
+```sh
+python3 - <<'EOF'
+import json, pathlib
+mine = pathlib.Path.home() / ".config/opencode/opencode.json"
+cfg = json.loads(mine.read_text()) if mine.exists() else {}
+ship = json.load(open("opencode.json"))  # this repo's shipped config
+cfg.setdefault("providers", {})["limitless"] = ship["providers"]["limitless"]
+mine.parent.mkdir(parents=True, exist_ok=True)
+mine.write_text(json.dumps(cfg, indent=2) + "\n")
+print("merged limitless provider into", mine)
+EOF
+python3 -m json.tool ~/.config/opencode/opencode.json > /dev/null && echo "config valid"
+```
+
+### 3. Restart OpenCode and pick a model
+
+Start a fresh OpenCode session (config is loaded at startup), then
+either use the model picker and choose a `Limitless: ...` entry, or
+from the CLI:
+
+```sh
+opencode run -m limitless/limitless-deepseek "Reply with the single word: pong"
+# variants work too, e.g.:
+opencode run -m limitless/limitless-deepseek#high "hello"
+```
+
+### 4. When it refuses anyway
+
+The router retries and rotates exits in the background (see log:
+`tail -f /tmp/opencode/limitless-router.log`). If a request still
+fails after the 30-minute deadline, the free pool was exhausted
+across every exit tried; wait a few minutes and retry. `GET
+/debug/warp-rotate` forces a fresh WARP exit without spending chat
+quota (`curl http://127.0.0.1:18080/debug/warp-rotate`).
 
 ## Models are auto-discovered, not hardcoded
 
