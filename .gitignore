@@ -1,0 +1,6 @@
+# runtime state
+limitless-warp/
+burned.json
+*.log
+*.out
+node_modules/
